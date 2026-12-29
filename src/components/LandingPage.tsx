@@ -6,7 +6,7 @@ import { MobileAppInstallModal, PWAInstallButton } from './PWAControls';
 import { RoamTallyLogo } from './RoamTallyLogo';
 
 interface LandingPageProps {
-  authBackend: 'supabase' | 'firebase';
+  authBackend: 'supabase';
   onSignIn: () => Promise<void>;
   onEmailSignIn: (email: string, password: string) => Promise<void>;
   onEmailSignUp: (email: string, password: string, displayName: string) => Promise<string | null>;

@@ -3,6 +3,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  ExternalLink,
   FileCheck2,
   FileText,
   HardDrive,
@@ -52,6 +53,32 @@ const WALLET_TYPE_META: Record<
   passport: { label: 'Passport / Visa ID', shortLabel: 'IDs & Visas', firestoreCategory: 'passport', icon: FileText },
 };
 
+const FLIGHT_WORDS = /(flight|boarding|e-?ticket|ticket|pnr|airline|air ?india|indigo|vistara|spicejet|akasa|emirates|airways|train|irctc|rail)/i;
+const INSURANCE_WORDS = /(insurance|policy)/i;
+const PASSPORT_WORDS = /(passport|visa|aadhaar|aadhar|pan card|driving licen[cs]e|\bid\b)/i;
+const ITINERARY_WORDS = /(hotel|booking|check-?in|reservation|itinerary|stay|resort|airbnb)/i;
+const BILL_WORDS = /(bill|receipt|invoice)/i;
+
+/** Guess the wallet slot from a title or file name (e.g. "IndiGo e-ticket.pdf" → flight). */
+function detectWalletType(text: string): WalletItemType | null {
+  if (!text) return null;
+  if (BILL_WORDS.test(text)) return 'bill';
+  if (FLIGHT_WORDS.test(text)) return 'flight';
+  if (INSURANCE_WORDS.test(text)) return 'insurance';
+  if (PASSPORT_WORDS.test(text)) return 'passport';
+  if (ITINERARY_WORDS.test(text)) return 'itinerary';
+  return null;
+}
+
+/** Turn a stored data: URL into a blob: URL. Browsers block opening data: PDFs in a new tab. */
+function dataUrlToBlobUrl(dataUrl: string, mimeType: string): string {
+  const [, base64 = ''] = dataUrl.split(',');
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return URL.createObjectURL(new Blob([bytes], { type: mimeType }));
+}
+
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -65,6 +92,8 @@ function inferWalletType(docItem: EncryptedDocument, decrypted?: DecryptedWallet
   if (docItem.docCategory === 'passport' || docItem.docCategory === 'visa' || docItem.docCategory === 'customs') {
     return 'passport';
   }
+  const detected = detectWalletType(docItem.title);
+  if (detected) return detected;
   const lowerTitle = docItem.title.toLowerCase();
   if (lowerTitle.includes('bill') || lowerTitle.includes('receipt') || lowerTitle.includes('invoice')) return 'bill';
   if (lowerTitle.includes('itinerary') || lowerTitle.includes('hotel') || lowerTitle.includes('check-in')) return 'itinerary';
@@ -98,8 +127,10 @@ function parseDecryptedContent(raw: string, fallbackCategory: EncryptedDocCatego
 }
 
 export const VaultView: React.FC = () => {
-  const { firebaseUser, profile, activeTrip, encryptedDocs } = useMavi();
+  const { authUser, profile, activeTrip, encryptedDocs } = useMavi();
   const [walletType, setWalletType] = useState<WalletItemType>('bill');
+  const [slotPickedManually, setSlotPickedManually] = useState(false);
+  const [previewUrls, setPreviewUrls] = useState<Record<string, string>>({});
   const [title, setTitle] = useState('');
   const [refCode, setRefCode] = useState('');
   const [secretContent, setSecretContent] = useState('');
@@ -118,6 +149,15 @@ export const VaultView: React.FC = () => {
   const [storageUsedBytes, setStorageUsedBytes] = useState(0);
   const [checkedReqs, setCheckedReqs] = useState<Record<number, boolean>>({});
   const [error, setError] = useState<string | null>(null);
+
+  const previewUrlsRef = useRef(previewUrls);
+  previewUrlsRef.current = previewUrls;
+  useEffect(
+    () => () => {
+      Object.values(previewUrlsRef.current).forEach((u) => URL.revokeObjectURL(u));
+    },
+    []
+  );
 
   useEffect(() => {
     let active = true;
@@ -178,6 +218,10 @@ export const VaultView: React.FC = () => {
         if (!title.trim()) {
           setTitle(file.name.replace(/\.[^.]+$/, ''));
         }
+        if (!slotPickedManually) {
+          const guessed = detectWalletType(file.name);
+          if (guessed) setWalletType(guessed);
+        }
       }
     };
     reader.readAsDataURL(file);
@@ -185,7 +229,14 @@ export const VaultView: React.FC = () => {
 
   const handleSaveWalletItem = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firebaseUser || !profile || !title.trim()) return;
+    if (!authUser || !profile) {
+      setError('Your profile is still loading. Please wait a moment and try again.');
+      return;
+    }
+    if (!title.trim()) {
+      setError('Add a title for this wallet item.');
+      return;
+    }
     if (!secretContent.trim() && !selectedFile && !refCode.trim()) {
       setError('Add notes, a booking/bill reference, or attach a file before saving.');
       return;
@@ -193,10 +244,13 @@ export const VaultView: React.FC = () => {
 
     setSending(true);
     setError(null);
+    const effectiveType: WalletItemType = slotPickedManually
+      ? walletType
+      : detectWalletType(`${title} ${selectedFile?.fileName ?? ''}`) ?? walletType;
     try {
       const payloadJson = JSON.stringify({
         v: 1,
-        walletType,
+        walletType: effectiveType,
         refCode: refCode.trim() || undefined,
         details:
           secretContent.trim() ||
@@ -212,9 +266,9 @@ export const VaultView: React.FC = () => {
 
       const newDocId = await saveEncryptedDocument({
         tripId: activeTrip.tripId,
-        senderUid: firebaseUser.uid,
+        senderUid: authUser.uid,
         senderName: profile.displayName,
-        docCategory: WALLET_TYPE_META[walletType].firestoreCategory,
+        docCategory: WALLET_TYPE_META[effectiveType].firestoreCategory,
         title: title.trim(),
         ciphertext,
         iv,
@@ -238,6 +292,8 @@ export const VaultView: React.FC = () => {
       }
 
       setTitle('');
+      setSlotPickedManually(false);
+      setFilterType('all');
       setRefCode('');
       setSecretContent('');
       setSelectedFile(null);
@@ -257,6 +313,13 @@ export const VaultView: React.FC = () => {
         return next;
       });
       return;
+    }
+
+    // Prepare an inline preview for attached PDFs (the file lives on this device).
+    const file = walletFiles[docItem.docId];
+    if (file && file.mimeType === 'application/pdf' && !previewUrls[docItem.docId]) {
+      const url = dataUrlToBlobUrl(file.dataUrl, file.mimeType);
+      setPreviewUrls((prev) => ({ ...prev, [docItem.docId]: url }));
     }
 
     try {
@@ -387,7 +450,10 @@ export const VaultView: React.FC = () => {
                     <button
                       key={key}
                       type="button"
-                      onClick={() => setWalletType(key)}
+                      onClick={() => {
+                        setWalletType(key);
+                        setSlotPickedManually(true);
+                      }}
                       className={`min-h-[40px] flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors cursor-pointer ${
                         active
                           ? 'border-teal-600 bg-teal-50 text-teal-900'
@@ -635,10 +701,34 @@ export const VaultView: React.FC = () => {
                                 className="max-h-64 w-auto rounded-lg border border-slate-200 bg-white object-contain"
                               />
                             )}
-                            <div className="flex items-center justify-between gap-2">
+                            {attachedFile.mimeType === 'application/pdf' && previewUrls[docItem.docId] && (
+                              <iframe
+                                src={previewUrls[docItem.docId]}
+                                title={attachedFile.fileName}
+                                className="h-96 w-full rounded-lg border border-slate-200 bg-white"
+                              />
+                            )}
+                            <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="text-xs text-slate-600 truncate">
                                 {attachedFile.fileName} · {formatBytes(attachedFile.sizeBytes)}
                               </span>
+                              <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const url =
+                                    previewUrls[docItem.docId] ||
+                                    dataUrlToBlobUrl(attachedFile.dataUrl, attachedFile.mimeType);
+                                  if (!previewUrls[docItem.docId]) {
+                                    setPreviewUrls((prev) => ({ ...prev, [docItem.docId]: url }));
+                                  }
+                                  window.open(url, '_blank', 'noopener');
+                                }}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-teal-600 bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-800 hover:bg-teal-100 shrink-0 cursor-pointer"
+                              >
+                                <ExternalLink className="h-3.5 w-3.5" />
+                                View File
+                              </button>
                               <a
                                 href={attachedFile.dataUrl}
                                 download={attachedFile.fileName}
@@ -647,6 +737,7 @@ export const VaultView: React.FC = () => {
                                 <Download className="h-3.5 w-3.5 text-teal-700" />
                                 Download File
                               </a>
+                              </div>
                             </div>
                           </div>
                         ) : decrypted.fileName ? (

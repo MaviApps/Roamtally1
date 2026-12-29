@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Plus, Trash2, X } from 'lucide-react';
 import { CURRENCY_OPTIONS, TRAVEL_DESTINATION_COUNTRIES } from '../lib/fx';
+import { useCitySuggestions } from '../hooks/useCitySuggestions';
 import { MASCOT_OPTIONS } from '../types/mavi';
 import type { LicenseTier, MascotId } from '../types/mavi';
 
@@ -29,9 +30,25 @@ export const NewTripModal: React.FC<NewTripModalProps> = ({
   onOpenSubscriptions,
 }) => {
   const [title, setTitle] = useState('');
-  const [origin, setOrigin] = useState('San Francisco, CA');
+  const [origin, setOrigin] = useState('');
   const [destinationCountry, setDestinationCountry] = useState('');
   const [destinationCity, setDestinationCity] = useState('');
+  const originSuggestions = useCitySuggestions(origin);
+  const destinationSuggestions = useCitySuggestions(destinationCity);
+
+  const handleDestinationCityChange = (value: string) => {
+    const picked = destinationSuggestions.find((sug) => sug.label === value);
+    if (picked) {
+      // Picking "Goa, India" fills the city and selects the matching country.
+      setDestinationCity(picked.city);
+      const match = TRAVEL_DESTINATION_COUNTRIES.find(
+        (c) => c.toLowerCase() === picked.country.toLowerCase() || c.toLowerCase().startsWith(picked.country.toLowerCase())
+      );
+      if (match) setDestinationCountry(match);
+      return;
+    }
+    setDestinationCity(value);
+  };
   const [startDate, setStartDate] = useState('2026-12-05');
   const [endDate, setEndDate] = useState('2026-12-11');
   const [currency, setCurrency] = useState('USD');
@@ -142,10 +159,18 @@ export const NewTripModal: React.FC<NewTripModalProps> = ({
                 type="text"
                 required
                 maxLength={100}
+                list="trip-origin-options"
+                autoComplete="off"
+                placeholder="Start typing, e.g. Chennai"
                 value={origin}
                 onChange={(e) => setOrigin(e.target.value)}
                 className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
               />
+              <datalist id="trip-origin-options">
+                {originSuggestions.map((sug) => (
+                  <option key={sug.label} value={sug.label} />
+                ))}
+              </datalist>
             </div>
             <div>
               <label htmlFor="trip-dest-country" className="block text-sm font-medium text-slate-700">
@@ -176,11 +201,18 @@ export const NewTripModal: React.FC<NewTripModalProps> = ({
               id="trip-dest-city"
               type="text"
               maxLength={60}
-              placeholder="e.g. Dubai, Goa, Kyoto, or Lisbon"
+              list="trip-dest-city-options"
+              autoComplete="off"
+              placeholder="Start typing, e.g. Goa, Dubai, or Kyoto"
               value={destinationCity}
-              onChange={(e) => setDestinationCity(e.target.value)}
+              onChange={(e) => handleDestinationCityChange(e.target.value)}
               className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
             />
+            <datalist id="trip-dest-city-options">
+              {destinationSuggestions.map((sug) => (
+                <option key={sug.label} value={sug.label} />
+              ))}
+            </datalist>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

@@ -49,7 +49,7 @@ const MOBILE_PRIMARY_TABS: ActiveTab[] = ['overview', 'expenses', 'itinerary', '
 function MaviWorkspace() {
   const {
     authReady,
-    firebaseUser,
+    authUser,
     profile,
     trips,
     members,
@@ -82,7 +82,7 @@ function MaviWorkspace() {
     );
   }
 
-  if (!firebaseUser || !profile) {
+  if (!authUser || !profile) {
     return (
       <>
         <LandingPage
