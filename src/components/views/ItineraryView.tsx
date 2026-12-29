@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CalendarClock, MapPin, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import { useMavi } from '../../context/MaviContext';
+import { sanitizeAmountInput } from '../../lib/amount';
 import {
   convertCurrencyAmount,
   fetchRatesForBase,
@@ -14,7 +15,7 @@ import {
 import type { ItineraryCategory, ItineraryItem, SplitMethod, TouristSpot } from '../../types/mavi';
 
 export const ItineraryView: React.FC = () => {
-  const { firebaseUser, profile, activeTrip, members, itinerary } = useMavi();
+  const { authUser, profile, activeTrip, members, itinerary } = useMavi();
   const isSoloMode = profile?.licenseTier === 'solo' || members.length <= 1;
   const [showForm, setShowForm] = useState(false);
   const [editingItem, setEditingItem] = useState<ItineraryItem | undefined>(undefined);
@@ -24,7 +25,7 @@ export const ItineraryView: React.FC = () => {
   const [location, setLocation] = useState('');
   const [notes, setNotes] = useState('');
   const [reminderMinutes, setReminderMinutes] = useState('60');
-  const [cost, setCost] = useState('0');
+  const [cost, setCost] = useState('');
   const [paidCurrency, setPaidCurrency] = useState('USD');
   const [fxRates, setFxRates] = useState<Record<string, number>>({});
   const [fxLoading, setFxLoading] = useState(false);
@@ -73,6 +74,7 @@ export const ItineraryView: React.FC = () => {
     }>
   >([]);
   const [suggestError, setSuggestError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   if (!activeTrip) {
     return (
@@ -108,16 +110,29 @@ export const ItineraryView: React.FC = () => {
       setLocation('');
       setNotes('');
       setReminderMinutes('60');
-      setCost('0');
+      setCost('');
       setPaidBy(members[0]?.memberId || '');
       setSplitMethod('equal');
     }
+    setSaveError(null);
     setShowForm(true);
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firebaseUser || !activeTrip || !title.trim()) return;
+    if (!authUser || !activeTrip) {
+      setSaveError('Your account is still loading. Please wait a moment and try again.');
+      return;
+    }
+    if (!title.trim()) {
+      setSaveError('Add a title for this segment.');
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(dateTime.trim())) {
+      setSaveError('Pick both a date and a time for this segment.');
+      return;
+    }
+    setSaveError(null);
     setSaving(true);
     try {
       const { convertedAmount, rate } = convertCurrencyAmount(
@@ -135,7 +150,7 @@ export const ItineraryView: React.FC = () => {
       await saveItineraryWithExpenseSync({
         tripId: activeTrip.tripId,
         currency: activeTrip.currency,
-        uid: firebaseUser.uid,
+        uid: authUser.uid,
         members,
         existingItem: editingItem,
         title: title.trim(),
@@ -152,17 +167,19 @@ export const ItineraryView: React.FC = () => {
       setShowForm(false);
       setEditingItem(undefined);
       setPaidCurrency(activeTrip.currency);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Unable to save this segment. Please try again.');
     } finally {
       setSaving(false);
     }
   };
 
   const handleAddSpot = async (spot: TouristSpot) => {
-    if (!firebaseUser || !activeTrip) return;
+    if (!authUser || !activeTrip) return;
     await saveItineraryWithExpenseSync({
       tripId: activeTrip.tripId,
       currency: activeTrip.currency,
-      uid: firebaseUser.uid,
+      uid: authUser.uid,
       members,
       title: spot.name,
       category: 'activity',
@@ -267,11 +284,11 @@ export const ItineraryView: React.FC = () => {
                   <button
                     type="button"
                     onClick={async () => {
-                      if (!firebaseUser) return;
+                      if (!authUser) return;
                       await saveItineraryWithExpenseSync({
                         tripId: activeTrip.tripId,
                         currency: activeTrip.currency,
-                        uid: firebaseUser.uid,
+                        uid: authUser.uid,
                         members,
                         title: sug.title,
                         category: sug.category,
@@ -297,7 +314,12 @@ export const ItineraryView: React.FC = () => {
         )}
 
         {showForm && (
-          <form onSubmit={handleSave} className="mt-5 border-b border-slate-200 pb-6 space-y-4">
+          <form
+            onSubmit={handleSave}
+            onChange={() => {
+              if (saveError) setSaveError(null);
+            }}
+            className="mt-5 border-b border-slate-200 pb-6 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
               <div className="sm:col-span-5">
                 <label className="block text-xs font-medium text-slate-700">Title</label>
@@ -328,10 +350,13 @@ export const ItineraryView: React.FC = () => {
               <div className="sm:col-span-4">
                 <label className="block text-xs font-medium text-slate-700">Date &amp; Time</label>
                 <input
-                  type="text"
+                  type="datetime-local"
                   required
-                  value={dateTime}
-                  onChange={(e) => setDateTime(e.target.value)}
+                  min={`${activeTrip.startDate}T00:00`}
+                  max={`${activeTrip.endDate}T23:59`}
+                  // Stored as "YYYY-MM-DD HH:mm"; the picker uses "YYYY-MM-DDTHH:mm".
+                  value={dateTime.trim().replace(' ', 'T').slice(0, 16)}
+                  onChange={(e) => setDateTime(e.target.value.replace('T', ' '))}
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono-num"
                 />
               </div>
@@ -374,11 +399,13 @@ export const ItineraryView: React.FC = () => {
               <div className={isSoloMode ? 'sm:col-span-3' : 'sm:col-span-2'}>
                 <label className="block text-xs font-medium text-slate-700">Cost ({paidCurrency})</label>
                 <input
-                  type="number"
-                  step="0.01"
-                  min={0}
+                  type="text"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder="0.00"
                   value={cost}
-                  onChange={(e) => setCost(e.target.value)}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => setCost(sanitizeAmountInput(e.target.value))}
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono-num"
                 />
               </div>
@@ -438,6 +465,12 @@ export const ItineraryView: React.FC = () => {
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
               />
             </div>
+
+            {saveError && (
+              <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+                {saveError}
+              </div>
+            )}
 
             <div className="flex justify-end gap-2">
               <button

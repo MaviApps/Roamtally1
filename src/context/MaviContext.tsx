@@ -1,6 +1,4 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged } from 'firebase/auth';
-import { auth, signInWithGoogle, signOutUser, testFirestoreConnection } from '../lib/firebase';
 import { isSupabaseConfigured, supabase, type AuthUser } from '../lib/supabase';
 import {
   ensureUserAccount,
@@ -23,8 +21,8 @@ import type {
 
 interface MaviContextValue {
   authReady: boolean;
-  authBackend: 'supabase' | 'firebase';
-  firebaseUser: AuthUser | null;
+  authBackend: 'supabase';
+  authUser: AuthUser | null;
   profile: UserProfile | null;
   billing: UserBilling | null;
   trips: Trip[];
@@ -48,7 +46,7 @@ const MaviContext = createContext<MaviContextValue | null>(null);
 
 export function MaviProvider({ children }: { children: React.ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
-  const [firebaseUser, setFirebaseUser] = useState<AuthUser | null>(null);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [billing, setBilling] = useState<UserBilling | null>(null);
   const [trips, setTrips] = useState<Trip[]>([]);
@@ -61,7 +59,7 @@ export function MaviProvider({ children }: { children: React.ReactNode }) {
   const [loadingTripData, setLoadingTripData] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
-  const authBackend: 'supabase' | 'firebase' = isSupabaseConfigured ? 'supabase' : 'firebase';
+  const authBackend = 'supabase' as const;
 
   useEffect(() => {
     if (isSupabaseConfigured && supabase) {
@@ -69,7 +67,7 @@ export function MaviProvider({ children }: { children: React.ReactNode }) {
       const syncSupabaseUser = async (sbUser: { id: string; email?: string; user_metadata?: Record<string, unknown> } | null) => {
         if (!active) return;
         if (!sbUser) {
-          setFirebaseUser(null);
+          setAuthUser(null);
           setProfile(null);
           setBilling(null);
           setTrips([]);
@@ -86,7 +84,7 @@ export function MaviProvider({ children }: { children: React.ReactNode }) {
             sbUser.email?.split('@')[0] ||
             'Traveler',
         };
-        setFirebaseUser(mappedUser);
+        setAuthUser(mappedUser);
         try {
           const account = await ensureUserAccount(mappedUser);
           if (active) {
@@ -116,47 +114,19 @@ export function MaviProvider({ children }: { children: React.ReactNode }) {
       };
     }
 
-    testFirestoreConnection();
-    const unsub = onAuthStateChanged(auth, async (user) => {
-      if (!user) {
-        setFirebaseUser(null);
-        setProfile(null);
-        setBilling(null);
-        setTrips([]);
-        setActiveTripId(null);
-        setAuthReady(true);
-        return;
-      }
-
-      const mappedUser: AuthUser = {
-        uid: user.uid,
-        email: user.email,
-        displayName: user.displayName,
-      };
-      setFirebaseUser(mappedUser);
-
-      try {
-        const account = await ensureUserAccount(mappedUser);
-        setProfile(account.profile);
-        setBilling(account.billing);
-      } catch (err) {
-        setAuthError(err instanceof Error ? err.message : 'Unable to load RoamTally profile.');
-      } finally {
-        setAuthReady(true);
-      }
-    });
-    return () => unsub();
+    setAuthError('RoamTally is not connected to Supabase. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.');
+    setAuthReady(true);
   }, []);
 
   useEffect(() => {
-    if (!firebaseUser) return;
-    const unsubProfile = subscribeUserProfile(firebaseUser.uid, (p) => {
+    if (!authUser) return;
+    const unsubProfile = subscribeUserProfile(authUser.uid, (p) => {
       if (p) setProfile(p);
     });
-    const unsubBilling = subscribeUserBilling(firebaseUser.uid, (b) => {
+    const unsubBilling = subscribeUserBilling(authUser.uid, (b) => {
       if (b) setBilling(b);
     });
-    const unsubTrips = subscribeUserTrips(firebaseUser.uid, (loadedTrips) => {
+    const unsubTrips = subscribeUserTrips(authUser.uid, (loadedTrips) => {
       setTrips(loadedTrips);
       setActiveTripId((prev) => {
         if (prev && loadedTrips.some((t) => t.tripId === prev)) return prev;
@@ -169,7 +139,7 @@ export function MaviProvider({ children }: { children: React.ReactNode }) {
       unsubBilling();
       unsubTrips();
     };
-  }, [firebaseUser]);
+  }, [authUser]);
 
   const activeTrip = useMemo(
     () => trips.find((t) => t.tripId === activeTripId) ?? null,
@@ -177,7 +147,7 @@ export function MaviProvider({ children }: { children: React.ReactNode }) {
   );
 
   useEffect(() => {
-    if (!firebaseUser || !activeTripId) {
+    if (!authUser || !activeTripId) {
       setMembers([]);
       setItinerary([]);
       setExpenses([]);
@@ -219,7 +189,7 @@ export function MaviProvider({ children }: { children: React.ReactNode }) {
     });
 
     return () => unsub();
-  }, [firebaseUser, activeTripId]);
+  }, [authUser, activeTripId]);
 
   useEffect(() => {
     if (activeTrip && (itinerary.length > 0 || expenses.length > 0)) {
@@ -243,7 +213,7 @@ export function MaviProvider({ children }: { children: React.ReactNode }) {
         });
         if (error) throw error;
       } else {
-        await signInWithGoogle();
+        throw new Error('Sign-in is unavailable: Supabase is not configured.');
       }
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Google Sign-In failed.');
@@ -292,10 +262,8 @@ export function MaviProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = async () => {
-    if (isSupabaseConfigured && supabase) {
+    if (supabase) {
       await supabase.auth.signOut();
-    } else {
-      await signOutUser();
     }
   };
 
@@ -304,7 +272,7 @@ export function MaviProvider({ children }: { children: React.ReactNode }) {
       value={{
         authReady,
         authBackend,
-        firebaseUser,
+        authUser,
         profile,
         billing,
         trips,

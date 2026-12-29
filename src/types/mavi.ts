@@ -1,3 +1,9 @@
+import maviPelicanImg from '../assets/images/mascot_mavi_pelican_1794801834819.jpg';
+import pipOtterImg from '../assets/images/mascot_pip_otter_1794801835390.jpg';
+import sunnyFoxImg from '../assets/images/mascot_sunny_fox_1794801835653.jpg';
+import miloBearImg from '../assets/images/mascot_milo_bear_1794801835738.jpg';
+import heroCoastalImg from '../assets/images/hero_coastal_travel_1794801836517.jpg';
+
 export type MascotId = 'mavi-pelican' | 'pip-otter' | 'sunny-fox' | 'milo-bear';
 export type ThemeAccent = 'coastal-teal' | 'sunset-coral';
 export type LicenseTier = 'free' | 'solo' | 'group5';
@@ -17,7 +23,7 @@ export const MASCOT_OPTIONS: MascotOption[] = [
     name: 'Mavi Pelican',
     role: 'Navigator & Harbor Guide',
     tagline: 'Keeps flights, weather alerts, and compass routes on track.',
-    image: '/src/assets/images/mascot_mavi_pelican_1794801834819.jpg',
+    image: maviPelicanImg,
     accentHex: '#0D9488',
   },
   {
@@ -25,7 +31,7 @@ export const MASCOT_OPTIONS: MascotOption[] = [
     name: 'Pip Otter',
     role: 'Trail & Offline Map Scout',
     tagline: 'Caches mountain trails and remote coastal maps before signal drops.',
-    image: '/src/assets/images/mascot_pip_otter_1794801835390.jpg',
+    image: pipOtterImg,
     accentHex: '#F97316',
   },
   {
@@ -33,7 +39,7 @@ export const MASCOT_OPTIONS: MascotOption[] = [
     name: 'Sunny Fox',
     role: 'Budget & Spot Curator',
     tagline: 'Finds hidden local gems and splits every bill fairly.',
-    image: '/src/assets/images/mascot_sunny_fox_1794801835653.jpg',
+    image: sunnyFoxImg,
     accentHex: '#0F766E',
   },
   {
@@ -41,12 +47,12 @@ export const MASCOT_OPTIONS: MascotOption[] = [
     name: 'Captain Milo',
     role: 'Vault & Document Keeper',
     tagline: 'Guards passports, visas, and insurance packets with encryption.',
-    image: '/src/assets/images/mascot_milo_bear_1794801835738.jpg',
+    image: miloBearImg,
     accentHex: '#EA580C',
   },
 ];
 
-export const HERO_BANNER_IMAGE = '/src/assets/images/hero_coastal_travel_1794801836517.jpg';
+export const HERO_BANNER_IMAGE = heroCoastalImg;
 
 export interface TouristSpot {
   name: string;

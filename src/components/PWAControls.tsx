@@ -74,9 +74,11 @@ export const MobileAppInstallModal: React.FC<{ isOpen: boolean; onClose: () => v
               </>
             ) : (
               <>
-                <p className="font-semibold text-slate-900">Android &amp; iOS Home Screen Setup</p>
+                <p className="font-semibold text-slate-900">Install RoamTally</p>
+                <p>· <strong>Windows / Mac (Chrome or Edge)</strong>: Click the <strong>Install</strong> icon at the right end of the address bar, or open the browser menu (⋮) → <strong>Cast, save and share</strong> → <strong>Install page as app</strong>.</p>
                 <p>· <strong>Android Chrome</strong>: Tap the browser menu (⋮) and choose <strong>Install app</strong> or <strong>Add to Home screen</strong>.</p>
                 <p>· <strong>iPhone Safari</strong>: Tap <strong>Share</strong> and select <strong>Add to Home Screen</strong>.</p>
+                <p className="text-slate-500">Installing is not available in Incognito / Private windows.</p>
               </>
             )}
           </div>

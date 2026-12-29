@@ -1,10 +1,21 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Compass, Download, MapPin, Minus, Plus, RotateCcw, WifiOff } from 'lucide-react';
+import { Compass, Download, ExternalLink, MapPin, Minus, Navigation, Plus, RotateCcw, WifiOff } from 'lucide-react';
 import { useMavi } from '../../context/MaviContext';
 import { useOnlineStatus } from '../../hooks/usePWA';
 import { saveOfflineMapPack } from '../../lib/maviService';
 import { getOfflineMapLocally, saveOfflineMapLocally } from '../../lib/offlineDb';
 import type { OfflineMapPack, OfflineMapPin } from '../../types/mavi';
+
+/** Google Maps links work without an API key. */
+function googleMapsSearchUrl(query: string): string {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+}
+function googleMapsDirectionsUrl(query: string): string {
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(query)}`;
+}
+function googleMapsEmbedUrl(query: string, zoom = 13): string {
+  return `https://maps.google.com/maps?q=${encodeURIComponent(query)}&z=${zoom}&output=embed`;
+}
 
 interface OfflineMapViewProps {
   simulatedOffline: boolean;
@@ -15,13 +26,34 @@ export const OfflineMapView: React.FC<OfflineMapViewProps> = ({
   simulatedOffline,
   onToggleSimulatedOffline,
 }) => {
-  const { firebaseUser, activeTrip, itinerary, offlinePacks } = useMavi();
+  const { authUser, activeTrip, itinerary, offlinePacks } = useMavi();
   const isOnline = useOnlineStatus();
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [selectedPin, setSelectedPin] = useState<OfflineMapPin | null>(null);
   const [localPack, setLocalPack] = useState<(OfflineMapPack & { savedAt?: string }) | null>(null);
   const [downloading, setDownloading] = useState(false);
+  const [downloadMessage, setDownloadMessage] = useState<{ kind: 'ok' | 'warn' | 'error'; text: string } | null>(null);
+  const [destinationCenter, setDestinationCenter] = useState<{ lat: number; lng: number } | null>(null);
+
+  // Look up the real coordinates of the trip destination (free Open-Meteo geocoder, no key needed).
+  useEffect(() => {
+    if (!activeTrip?.destination) return;
+    let active = true;
+    const place = activeTrip.destination.split(',')[0].trim();
+    fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(place)}&count=1&language=en&format=json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { results?: Array<{ latitude: number; longitude: number }> } | null) => {
+        const hit = data?.results?.[0];
+        if (active && hit) setDestinationCenter({ lat: hit.latitude, lng: hit.longitude });
+      })
+      .catch(() => {
+        // Offline or lookup failed: keep the cached pack / fallback coordinates.
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeTrip?.destination]);
 
   const effectiveOffline = !isOnline || simulatedOffline;
 
@@ -35,8 +67,8 @@ export const OfflineMapView: React.FC<OfflineMapViewProps> = ({
 
   const generatedPins: OfflineMapPin[] = useMemo(() => {
     if (!activeTrip) return [];
-    const baseLat = activeTrip.destination.toLowerCase().includes('kyoto') ? 35.0116 : 40.6333;
-    const baseLng = activeTrip.destination.toLowerCase().includes('kyoto') ? 135.7681 : 14.6029;
+    const baseLat = destinationCenter?.lat ?? (activeTrip.destination.toLowerCase().includes('kyoto') ? 35.0116 : 40.6333);
+    const baseLng = destinationCenter?.lng ?? (activeTrip.destination.toLowerCase().includes('kyoto') ? 135.7681 : 14.6029);
     const pins: OfflineMapPin[] = [];
 
     activeTrip.touristSpots.forEach((spot, idx) => {
@@ -90,7 +122,7 @@ export const OfflineMapView: React.FC<OfflineMapViewProps> = ({
     }
 
     return pins.slice(0, 14);
-  }, [activeTrip, itinerary]);
+  }, [activeTrip, itinerary, destinationCenter]);
 
   const activePins = localPack?.pins?.length ? localPack.pins : offlinePacks[0]?.pins || generatedPins;
 
@@ -109,8 +141,12 @@ export const OfflineMapView: React.FC<OfflineMapViewProps> = ({
   }
 
   const handleDownloadPack = async () => {
-    if (!firebaseUser || !activeTrip) return;
+    if (!authUser || !activeTrip) {
+      setDownloadMessage({ kind: 'error', text: 'Your account is still loading. Please try again in a moment.' });
+      return;
+    }
     setDownloading(true);
+    setDownloadMessage(null);
     try {
       const centerLat = activePins[0]?.lat ?? 40.6333;
       const centerLng = activePins[0]?.lng ?? 14.6029;
@@ -124,15 +160,32 @@ export const OfflineMapView: React.FC<OfflineMapViewProps> = ({
         centerLng,
         zoomLevel: 13,
         pins: generatedPins,
-        downloadedByUid: firebaseUser.uid,
+        downloadedByUid: authUser.uid,
         sizeKb,
       };
 
-      await saveOfflineMapLocally(packPayload);
+      try {
+        await saveOfflineMapLocally(packPayload);
+      } catch {
+        setDownloadMessage({
+          kind: 'error',
+          text: 'Could not save the map on this device. Private/Incognito windows and full storage can block offline saving.',
+        });
+        return;
+      }
       setLocalPack({ ...packPayload, savedAt: new Date().toISOString() });
-
       if (navigator.onLine) {
-        await saveOfflineMapPack(packPayload);
+        try {
+          await saveOfflineMapPack(packPayload);
+          setDownloadMessage({ kind: 'ok', text: 'Offline map saved on this device and synced to your trip.' });
+        } catch (err) {
+          setDownloadMessage({
+            kind: 'warn',
+            text: `Saved on this device, but cloud sync failed: ${err instanceof Error ? err.message : 'unknown error'}`,
+          });
+        }
+      } else {
+        setDownloadMessage({ kind: 'ok', text: 'Offline map saved on this device.' });
       }
     } finally {
       setDownloading(false);
@@ -176,7 +229,38 @@ export const OfflineMapView: React.FC<OfflineMapViewProps> = ({
           </div>
         </div>
 
+        {downloadMessage && (
+          <div
+            className={`mt-4 rounded-lg border px-3 py-2 text-xs ${
+              downloadMessage.kind === 'ok'
+                ? 'border-teal-200 bg-teal-50 text-teal-900'
+                : downloadMessage.kind === 'warn'
+                ? 'border-amber-200 bg-amber-50 text-amber-900'
+                : 'border-red-200 bg-red-50 text-red-800'
+            }`}
+          >
+            {downloadMessage.text}
+          </div>
+        )}
+
         <div className="mt-5 grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {!effectiveOffline ? (
+            <div className="lg:col-span-8 relative h-[430px] overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
+              <iframe
+                key={selectedPin?.id ?? 'destination'}
+                title={`Map of ${selectedPin ? selectedPin.label : activeTrip.destination}`}
+                src={googleMapsEmbedUrl(
+                  selectedPin && selectedPin.id !== 'center-hub'
+                    ? `${selectedPin.label}, ${activeTrip.destination}`
+                    : activeTrip.destination,
+                  selectedPin && selectedPin.id !== 'center-hub' ? 14 : 12
+                )}
+                className="h-full w-full border-0"
+                loading="lazy"
+                referrerPolicy="no-referrer-when-downgrade"
+              />
+            </div>
+          ) : (
           <div className="lg:col-span-8 relative h-[430px] overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
             <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white/95 px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-xs">
               <Compass className="h-3.5 w-3.5 text-teal-600" />
@@ -312,6 +396,7 @@ export const OfflineMapView: React.FC<OfflineMapViewProps> = ({
               })}
             </div>
           </div>
+          )}
 
           <div className="lg:col-span-4 flex flex-col justify-between rounded-xl border border-slate-200 p-4">
             <div>
@@ -324,9 +409,34 @@ export const OfflineMapView: React.FC<OfflineMapViewProps> = ({
                   <p className="text-xs font-medium text-teal-800 uppercase tracking-wide">{selectedPin.kind}</p>
                   <p className="mt-0.5 text-sm font-semibold text-slate-900">{selectedPin.label}</p>
                   <p className="mt-1 text-xs text-slate-600">{selectedPin.notes}</p>
-                  <p className="mt-2 font-mono-num text-xs text-slate-500">
-                    GPS: {selectedPin.lat}, {selectedPin.lng}
-                  </p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <a
+                      href={googleMapsSearchUrl(
+                        selectedPin.id === 'center-hub'
+                          ? activeTrip.destination
+                          : `${selectedPin.label}, ${activeTrip.destination}`
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-50"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5 text-teal-700" />
+                      Open in Google Maps
+                    </a>
+                    <a
+                      href={googleMapsDirectionsUrl(
+                        selectedPin.id === 'center-hub'
+                          ? activeTrip.destination
+                          : `${selectedPin.label}, ${activeTrip.destination}`
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-teal-700"
+                    >
+                      <Navigation className="h-3.5 w-3.5" />
+                      Directions
+                    </a>
+                  </div>
                 </div>
               )}
 

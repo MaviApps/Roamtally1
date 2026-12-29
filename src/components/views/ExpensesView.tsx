@@ -10,6 +10,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { useMavi } from '../../context/MaviContext';
+import { sanitizeAmountInput } from '../../lib/amount';
 import {
   convertCurrencyAmount,
   fetchRatesForBase,
@@ -21,7 +22,7 @@ import { buildSharesForMethod, calculateMemberBalances } from '../../lib/splitwi
 import type { SplitMethod } from '../../types/mavi';
 
 export const ExpensesView: React.FC = () => {
-  const { firebaseUser, profile, activeTrip, members, expenses } = useMavi();
+  const { authUser, profile, activeTrip, members, expenses } = useMavi();
   const [showAdd, setShowAdd] = useState(false);
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('dining');
@@ -108,7 +109,14 @@ export const ExpensesView: React.FC = () => {
 
   const handleAddExpense = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firebaseUser || !activeTrip || members.length === 0) return;
+    if (!authUser || !activeTrip) {
+      setError('Your account is still loading. Please wait a moment and try again.');
+      return;
+    }
+    if (members.length === 0) {
+      setError('This trip has no travelers yet, so the expense cannot be split. Add a traveler on the Overview tab, or reload the page.');
+      return;
+    }
 
     const numAmount = Number(amount);
     if (!title.trim() || Number.isNaN(numAmount) || numAmount <= 0) {
@@ -180,7 +188,7 @@ export const ExpensesView: React.FC = () => {
 
       await createExpenseEntry({
         tripId: activeTrip.tripId,
-        uid: firebaseUser.uid,
+        uid: authUser.uid,
         title: formattedTitle,
         category,
         amount: convertedAmount,
@@ -203,10 +211,10 @@ export const ExpensesView: React.FC = () => {
   };
 
   const handleSettleUp = async (fromId: string, toId: string, amt: number, fromName: string, toName: string) => {
-    if (!firebaseUser || !activeTrip) return;
+    if (!authUser || !activeTrip) return;
     await createExpenseEntry({
       tripId: activeTrip.tripId,
-      uid: firebaseUser.uid,
+      uid: authUser.uid,
       title: `Settlement: ${fromName} → ${toName}`,
       category: 'settlement',
       amount: amt,
@@ -236,7 +244,10 @@ export const ExpensesView: React.FC = () => {
           </div>
           <button
             type="button"
-            onClick={() => setShowAdd((v) => !v)}
+            onClick={() => {
+              setError(null);
+              setShowAdd((v) => !v);
+            }}
             className="min-h-[42px] inline-flex items-center gap-2 rounded-lg bg-teal-600 px-4 py-2 text-sm font-medium text-white hover:bg-teal-700 transition-colors cursor-pointer whitespace-nowrap"
           >
             <Plus className="h-4 w-4" />
@@ -245,7 +256,12 @@ export const ExpensesView: React.FC = () => {
         </div>
 
         {showAdd && (
-          <form onSubmit={handleAddExpense} className="mt-5 border-b border-slate-200 pb-6 space-y-4">
+          <form
+            onSubmit={handleAddExpense}
+            onChange={() => {
+              if (error) setError(null);
+            }}
+            className="mt-5 border-b border-slate-200 pb-6 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
               <div className={isSoloMode ? 'sm:col-span-5' : 'sm:col-span-4'}>
                 <label className="block text-xs font-medium text-slate-700">Expense Description</label>
@@ -275,12 +291,14 @@ export const ExpensesView: React.FC = () => {
               <div className={isSoloMode ? 'sm:col-span-3' : 'sm:col-span-2'}>
                 <label className="block text-xs font-medium text-slate-700">Amount ({paidCurrency})</label>
                 <input
-                  type="number"
-                  step="0.01"
-                  min="0.01"
+                  type="text"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder="0.00"
                   required
                   value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => setAmount(sanitizeAmountInput(e.target.value))}
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono-num"
                 />
               </div>
@@ -359,13 +377,13 @@ export const ExpensesView: React.FC = () => {
                   <div key={m.memberId} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2">
                     <span className="text-xs font-medium text-slate-700 truncate">{m.displayName}</span>
                     <input
-                      type="number"
-                      step="0.01"
-                      min="0"
+                      type="text"
+                      inputMode="decimal"
+                      autoComplete="off"
                       placeholder={splitMethod === 'percentage' ? '%' : paidCurrency}
                       value={customValues[m.memberId] || ''}
                       onChange={(e) =>
-                        setCustomValues((prev) => ({ ...prev, [m.memberId]: e.target.value }))
+                        setCustomValues((prev) => ({ ...prev, [m.memberId]: sanitizeAmountInput(e.target.value) }))
                       }
                       className="w-24 rounded border border-slate-300 px-2 py-1 text-xs font-mono-num text-right"
                     />

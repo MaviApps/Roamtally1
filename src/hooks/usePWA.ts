@@ -5,8 +5,24 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
+// The browser fires `beforeinstallprompt` once, usually right after the page loads.
+// Capture it at module level so every install button/modal can use it later.
+let globalInstallPrompt: BeforeInstallPromptEvent | null = null;
+const promptListeners = new Set<(e: BeforeInstallPromptEvent | null) => void>();
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    globalInstallPrompt = e as BeforeInstallPromptEvent;
+    promptListeners.forEach((fn) => fn(globalInstallPrompt));
+  });
+  window.addEventListener('appinstalled', () => {
+    globalInstallPrompt = null;
+    promptListeners.forEach((fn) => fn(null));
+  });
+}
+
 export function usePWAInstall() {
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(globalInstallPrompt);
   const [isInstalled, setIsInstalled] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
 
@@ -19,21 +35,14 @@ export function usePWAInstall() {
     const userAgent = window.navigator.userAgent.toLowerCase();
     setIsIOS(/iphone|ipad|ipod/.test(userAgent));
 
-    const handleBeforeInstallPrompt = (e: Event) => {
-      e.preventDefault();
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
-    };
-
-    const handleAppInstalled = () => {
-      setIsInstalled(true);
-      setDeferredPrompt(null);
-    };
-
-    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    const onPromptChange = (e: BeforeInstallPromptEvent | null) => setDeferredPrompt(e);
+    const handleAppInstalled = () => setIsInstalled(true);
+    promptListeners.add(onPromptChange);
+    setDeferredPrompt(globalInstallPrompt);
     window.addEventListener('appinstalled', handleAppInstalled);
 
     return () => {
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+      promptListeners.delete(onPromptChange);
       window.removeEventListener('appinstalled', handleAppInstalled);
     };
   }, []);
@@ -42,9 +51,11 @@ export function usePWAInstall() {
     if (!deferredPrompt) return false;
     await deferredPrompt.prompt();
     const { outcome } = await deferredPrompt.userChoice;
+    // A prompt can only be used once.
+    globalInstallPrompt = null;
+    setDeferredPrompt(null);
     if (outcome === 'accepted') {
       setIsInstalled(true);
-      setDeferredPrompt(null);
       return true;
     }
     return false;

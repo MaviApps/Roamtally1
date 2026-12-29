@@ -22,15 +22,18 @@ import {
 } from '../../lib/maviService';
 import { PARTNER_DEALS } from '../../types/mavi';
 
+const SUPPORT_EMAIL = 'mavi.apps@mavisolution.com';
+
 export const SubscriptionsView: React.FC = () => {
-  const { firebaseUser, profile, billing, trips } = useMavi();
+  const { authUser, profile, billing, trips } = useMavi();
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [referralEmail, setReferralEmail] = useState('');
   const [statusNote, setStatusNote] = useState<string | null>(null);
+  const [supportEmailCopied, setSupportEmailCopied] = useState(false);
   const [showMobileModal, setShowMobileModal] = useState(false);
 
-  if (!firebaseUser || !profile || !billing) {
+  if (!authUser || !profile || !billing) {
     return null;
   }
 
@@ -42,7 +45,7 @@ export const SubscriptionsView: React.FC = () => {
     setBusyAction(tier);
     setStatusNote(null);
     try {
-      await purchaseLicense(firebaseUser.uid, tier, price);
+      await purchaseLicense(authUser.uid, tier, price);
       setStatusNote(
         tier === 'group5'
           ? '5-Member Group License ($10.00) activated across all trips.'
@@ -57,7 +60,7 @@ export const SubscriptionsView: React.FC = () => {
     setBusyAction(cycle);
     setStatusNote(null);
     try {
-      await activateBillingCycle(firebaseUser.uid, cycle);
+      await activateBillingCycle(authUser.uid, cycle);
       setStatusNote(
         cycle === 'six_months'
           ? '6-Month Pass ($9.99 / 6 months) activated — includes 180-day cloud sync & Travel Wallet backup.'
@@ -71,7 +74,7 @@ export const SubscriptionsView: React.FC = () => {
   const handleToggleSync = async () => {
     setBusyAction('sync');
     try {
-      await toggleMonthlySync(firebaseUser.uid, !billing.monthlySyncActive);
+      await toggleMonthlySync(authUser.uid, !billing.monthlySyncActive);
       setStatusNote(
         !billing.monthlySyncActive
           ? `${currentCycle === 'six_months' ? '6-Month Pass ($9.99)' : 'Monthly Subscription ($1.99/mo)'} resumed.`
@@ -85,7 +88,7 @@ export const SubscriptionsView: React.FC = () => {
   const handleUnlockLifetime = async () => {
     setBusyAction('lifetime');
     try {
-      await unlockLifetimeVault(firebaseUser.uid);
+      await unlockLifetimeVault(authUser.uid);
       setStatusNote('Lifetime Travel History Vault ($14.99) unlocked permanently.');
     } finally {
       setBusyAction(null);
@@ -103,7 +106,7 @@ export const SubscriptionsView: React.FC = () => {
     if (!referralEmail.trim()) return;
     setBusyAction('referral');
     try {
-      await recordReferralInvite(firebaseUser.uid, referralEmail.trim());
+      await recordReferralInvite(authUser.uid, referralEmail.trim());
       setReferralEmail('');
       setStatusNote('Referral invite logged! Earn partner perks when friends join RoamTally.');
     } finally {
@@ -485,16 +488,41 @@ export const SubscriptionsView: React.FC = () => {
               account and archive recovery.
             </p>
             <p className="text-xs text-slate-500 font-mono-num">
-              Sales &amp; Support: mavi.apps@mavisolution.com
+              Sales &amp; Support: {SUPPORT_EMAIL}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <a
-              href="mailto:mavi.apps@mavisolution.com?subject=RoamTally%20Powered%20by%20MaVi%20Support"
+              href={`https://mail.google.com/mail/?view=cm&fs=1&to=${SUPPORT_EMAIL}&su=${encodeURIComponent(
+                'RoamTally Support Request'
+              )}&body=${encodeURIComponent(`Account: ${authUser.email ?? profile.displayName}\n\nDescribe the issue:\n`)}`}
+              target="_blank"
+              rel="noopener noreferrer"
               className="min-h-[44px] inline-flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
             >
-              Contact Support
+              Email Support (Gmail)
             </a>
+            <a
+              href={`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('RoamTally Support Request')}`}
+              className="min-h-[44px] inline-flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+            >
+              Mail App
+            </a>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(SUPPORT_EMAIL);
+                  setSupportEmailCopied(true);
+                  window.setTimeout(() => setSupportEmailCopied(false), 2000);
+                } catch {
+                  window.prompt('Copy the support email:', SUPPORT_EMAIL);
+                }
+              }}
+              className="min-h-[44px] inline-flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+            >
+              {supportEmailCopied ? 'Email Copied ✓' : 'Copy Email'}
+            </button>
             <button
               type="button"
               onClick={() => setShowMobileModal(true)}
