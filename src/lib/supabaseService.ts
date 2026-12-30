@@ -119,6 +119,8 @@ function mapMember(row: Record<string, unknown>): TripMember {
     role: (row.role as 'organizer' | 'traveler') || 'traveler',
     budgetLimit: Number(row.budget_limit || 0),
     userId: row.user_id ? String(row.user_id) : undefined,
+    phone: row.phone ? String(row.phone) : undefined,
+    email: row.email ? String(row.email) : undefined,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -471,9 +473,12 @@ export async function sbAddTripMember(
   tripId: string,
   displayName: string,
   mascotId: MascotId,
-  budgetLimit: number
+  budgetLimit: number,
+  contact?: { phone?: string; email?: string }
 ): Promise<void> {
   const client = requireClient();
+  const phone = contact?.phone ? contact.phone.replace(/[\s()-]/g, '') : null;
+  const email = contact?.email ? clampStr(contact.email, 254).toLowerCase() : null;
   const { error } = await client.from('trip_members').insert({
     member_id: cleanId('mem'),
     trip_id: tripId,
@@ -481,8 +486,15 @@ export async function sbAddTripMember(
     mascot_id: mascotId,
     role: 'traveler',
     budget_limit: Math.max(0, budgetLimit),
+    ...(phone ? { phone } : {}),
+    ...(email ? { email } : {}),
   });
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (/column .*(phone|email)|schema cache/i.test(error.message)) {
+      throw new Error('Mobile number and email are not set up yet: the member-contact SQL update has not been run in Supabase.');
+    }
+    throw new Error(error.message);
+  }
   notifyLocal(`trip:${tripId}`);
 }
 

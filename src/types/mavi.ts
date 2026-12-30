@@ -127,6 +127,9 @@ export interface TripMember {
   budgetLimit: number;
   /** Set when this member is a real signed-in user (joined with the trip code). */
   userId?: string;
+  /** Mobile number, digits with optional leading + (e.g. +919876543210). */
+  phone?: string;
+  email?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
