@@ -25,6 +25,7 @@ import { MASCOT_OPTIONS } from '../../types/mavi';
 import type { MascotId } from '../../types/mavi';
 import { MascotAvatar } from '../MascotAvatar';
 import { ExpenseCategoryCard } from '../ExpenseCategoryCard';
+import { MemberProfileModal } from '../MemberProfileModal';
 
 interface OverviewViewProps {
   onOpenNewTrip: () => void;
@@ -80,6 +81,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   const [sources, setSources] = useState<Array<{ title: string; uri: string }>>([]);
   const [seedingDemo, setSeedingDemo] = useState(false);
   const [showAddMember, setShowAddMember] = useState(false);
+  const [profileMemberId, setProfileMemberId] = useState<string | null>(null);
   const [newMemberName, setNewMemberName] = useState('');
   const [newMemberMascot, setNewMemberMascot] = useState<MascotId>('pip-otter');
   const [newMemberBudget, setNewMemberBudget] = useState('800');
@@ -523,9 +525,23 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 <div key={s.memberId} className="py-4 first:pt-0 last:pb-0">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
-                      <MascotAvatar mascotId={memberObj?.mascotId || 'mavi-pelican'} size="md" />
+                      <button
+                        type="button"
+                        onClick={() => setProfileMemberId(s.memberId)}
+                        aria-label={`View ${s.displayName}'s profile`}
+                        title="View profile"
+                        className="rounded-xl cursor-pointer hover:ring-2 hover:ring-teal-200 focus:outline-none focus:ring-2 focus:ring-teal-400"
+                      >
+                        <MascotAvatar mascotId={memberObj?.mascotId || 'mavi-pelican'} size="md" />
+                      </button>
                       <div>
-                        <p className="text-sm font-semibold text-slate-900">{s.displayName}</p>
+                        <button
+                          type="button"
+                          onClick={() => setProfileMemberId(s.memberId)}
+                          className="text-left text-sm font-semibold text-slate-900 hover:text-teal-700 hover:underline cursor-pointer"
+                        >
+                          {s.displayName}
+                        </button>
                         {(memberObj?.phone || memberObj?.email) && (
                           <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-500">
                             {memberObj?.phone && (
@@ -696,6 +712,16 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           </div>
         </section>
       </div>
+
+      <MemberProfileModal
+        member={members.find((m) => m.memberId === profileMemberId) ?? null}
+        summary={summaries.find((x) => x.memberId === profileMemberId) ?? null}
+        members={members}
+        expenses={expenses}
+        currency={activeTrip.currency}
+        isMe={Boolean(profile && members.find((m) => m.memberId === profileMemberId)?.userId === profile.uid)}
+        onClose={() => setProfileMemberId(null)}
+      />
     </div>
   );
 };
