@@ -24,4 +24,8 @@ export {
   sbDeleteEncryptedDocument as deleteEncryptedDocument,
   sbSaveOfflineMapPack as saveOfflineMapPack,
   sbCreateDemoTripsForUser as createDemoTripsForUser,
+  sbJoinTripByCode as joinTripByCode,
+  sbShareMyLocation as shareMyLocation,
+  sbStopSharingMyLocation as stopSharingMyLocation,
+  sbSubscribeMemberLocations as subscribeMemberLocations,
 } from './supabaseService';

@@ -13,12 +13,15 @@ import {
   Receipt,
   Smartphone,
   X,
+  KeyRound,
 } from 'lucide-react';
 import { MaviProvider, useMavi } from './context/MaviContext';
-import { createNewTrip, updateUserCustomization } from './lib/maviService';
+import { LocationSharingProvider, useLocationSharing } from './context/LocationSharingContext';
+import { createNewTrip, joinTripByCode, updateUserCustomization } from './lib/maviService';
 import { LandingPage } from './components/LandingPage';
 import { MascotAvatar, MascotCustomizerModal } from './components/MascotAvatar';
 import { NewTripModal } from './components/NewTripModal';
+import { JoinTripModal } from './components/JoinTripModal';
 import { MobileAppInstallModal, OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { RoamTallyLogo } from './components/RoamTallyLogo';
 import { OverviewView } from './components/views/OverviewView';
@@ -67,6 +70,8 @@ function MaviWorkspace() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showNewTrip, setShowNewTrip] = useState(false);
+  const [showJoinTrip, setShowJoinTrip] = useState(false);
+  const locationSharing = useLocationSharing();
   const [showCustomize, setShowCustomize] = useState(false);
   const [showMobileInstall, setShowMobileInstall] = useState(false);
   const [simulatedOffline, setSimulatedOffline] = useState(false);
@@ -346,6 +351,28 @@ function MaviWorkspace() {
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <PWAInstallButton />
+            {(locationSharing.status === 'on' || locationSharing.status === 'starting') && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('maps')}
+                title="You are sharing your live location with this trip. Open the map to stop."
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <span className="relative flex h-2 w-2">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+                </span>
+                <span className="hidden sm:inline">Sharing location</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowJoinTrip(true)}
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 sm:px-4 py-2 text-xs sm:text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <KeyRound className="h-4 w-4" />
+              <span>Join Trip</span>
+            </button>
             <button
               type="button"
               onClick={() => setShowNewTrip(true)}
@@ -434,6 +461,16 @@ function MaviWorkspace() {
         }}
       />
 
+      <JoinTripModal
+        isOpen={showJoinTrip}
+        onClose={() => setShowJoinTrip(false)}
+        onJoin={async (code) => {
+          const id = await joinTripByCode(code);
+          setActiveTripId(id);
+          setActiveTab('overview');
+        }}
+      />
+
       <MascotCustomizerModal
         isOpen={showCustomize}
         onClose={() => setShowCustomize(false)}
@@ -458,7 +495,9 @@ function MaviWorkspace() {
 export default function App() {
   return (
     <MaviProvider>
-      <MaviWorkspace />
+      <LocationSharingProvider>
+        <MaviWorkspace />
+      </LocationSharingProvider>
     </MaviProvider>
   );
 }

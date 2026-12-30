@@ -125,8 +125,22 @@ export interface TripMember {
   mascotId: MascotId;
   role: 'organizer' | 'traveler';
   budgetLimit: number;
+  /** Set when this member is a real signed-in user (joined with the trip code). */
+  userId?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+/** A trip member's live position. Exists only while they have location sharing switched on. */
+export interface MemberLocation {
+  tripId: string;
+  userId: string;
+  displayName: string;
+  mascotId: MascotId;
+  lat: number;
+  lng: number;
+  accuracyM?: number;
+  updatedAt: string;
 }
 
 export type ItineraryCategory = 'flight' | 'train' | 'lodging' | 'activity' | 'dining' | 'transport';

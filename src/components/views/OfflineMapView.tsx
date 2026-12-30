@@ -5,6 +5,7 @@ import { useOnlineStatus } from '../../hooks/usePWA';
 import { saveOfflineMapPack } from '../../lib/maviService';
 import { getOfflineMapLocally, saveOfflineMapLocally } from '../../lib/offlineDb';
 import type { OfflineMapPack, OfflineMapPin } from '../../types/mavi';
+import { TeamLocationsPanel } from '../TeamLocationsPanel';
 
 /** Google Maps links work without an API key. */
 function googleMapsSearchUrl(query: string): string {
@@ -194,6 +195,8 @@ export const OfflineMapView: React.FC<OfflineMapViewProps> = ({
 
   return (
     <div className="space-y-6">
+      <TeamLocationsPanel fallbackCenter={destinationCenter} offline={effectiveOffline} />
+
       <section className="rounded-xl border border-slate-200 bg-white p-6">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
           <div>
