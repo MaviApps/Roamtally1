@@ -10,6 +10,8 @@ import {
   RefreshCw,
   SlidersHorizontal,
   UserPlus,
+  Mail,
+  Phone,
 } from 'lucide-react';
 import { useMavi } from '../../context/MaviContext';
 import {
@@ -81,6 +83,10 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   const [newMemberName, setNewMemberName] = useState('');
   const [newMemberMascot, setNewMemberMascot] = useState<MascotId>('pip-otter');
   const [newMemberBudget, setNewMemberBudget] = useState('800');
+  const [newMemberPhone, setNewMemberPhone] = useState('');
+  const [newMemberEmail, setNewMemberEmail] = useState('');
+  const [addMemberError, setAddMemberError] = useState<string | null>(null);
+  const [addingMember, setAddingMember] = useState(false);
   const [editingBudgetId, setEditingBudgetId] = useState<string | null>(null);
   const [editingBudgetVal, setEditingBudgetVal] = useState('');
   const [notifPermission, setNotifPermission] = useState<ReminderPermissionState>(getNotificationPermission);
@@ -178,15 +184,36 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
 
   const handleAddTraveler = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeTrip || !newMemberName.trim()) return;
-    await addTripMember(
-      activeTrip.tripId,
-      newMemberName.trim(),
-      newMemberMascot,
-      Number(newMemberBudget) || 500
-    );
-    setNewMemberName('');
-    setShowAddMember(false);
+    if (!activeTrip) return;
+    const name = newMemberName.trim();
+    const phone = newMemberPhone.replace(/[\s()-]/g, '');
+    const email = newMemberEmail.trim().toLowerCase();
+    if (!name) return setAddMemberError('Enter the traveler\'s name.');
+    if (!/^\+?\d{10,15}$/.test(phone)) {
+      return setAddMemberError('Enter a valid mobile number (10–15 digits, e.g. 9876543210 or +919876543210).');
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+      return setAddMemberError('Enter a valid email address, e.g. name@gmail.com.');
+    }
+    if (members.some((m) => m.email && m.email.toLowerCase() === email)) {
+      return setAddMemberError('A traveler with this email is already on this trip.');
+    }
+    if (members.some((m) => m.phone && m.phone === phone)) {
+      return setAddMemberError('A traveler with this mobile number is already on this trip.');
+    }
+    setAddingMember(true);
+    setAddMemberError(null);
+    try {
+      await addTripMember(activeTrip.tripId, name, newMemberMascot, Number(newMemberBudget) || 500, { phone, email });
+      setNewMemberName('');
+      setNewMemberPhone('');
+      setNewMemberEmail('');
+      setShowAddMember(false);
+    } catch (err) {
+      setAddMemberError(err instanceof Error ? err.message : 'Could not add this traveler.');
+    } finally {
+      setAddingMember(false);
+    }
   };
 
   const handleSaveBudget = async (memberId: string) => {
@@ -414,16 +441,23 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           </div>
 
           {showAddMember && (
-            <form onSubmit={handleAddTraveler} className="mt-4 grid grid-cols-1 sm:grid-cols-12 gap-2.5 border-b border-slate-200 pb-4">
+            <form
+              onSubmit={handleAddTraveler}
+              onChange={() => addMemberError && setAddMemberError(null)}
+              noValidate
+              className="mt-4 grid grid-cols-1 sm:grid-cols-12 gap-2.5 border-b border-slate-200 pb-4"
+            >
               <input
                 type="text"
                 required
+                aria-label="Traveler name"
                 placeholder="Friend or family name"
                 value={newMemberName}
                 onChange={(e) => setNewMemberName(e.target.value)}
                 className="sm:col-span-5 rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
               />
               <select
+                aria-label="Mascot"
                 value={newMemberMascot}
                 onChange={(e) => setNewMemberMascot(e.target.value as MascotId)}
                 className="sm:col-span-4 rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm bg-white"
@@ -437,16 +471,46 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
               <input
                 type="number"
                 min={0}
+                aria-label="Budget cap"
+                title="Budget cap"
                 value={newMemberBudget}
                 onChange={(e) => setNewMemberBudget(e.target.value)}
-                className="sm:col-span-2 rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm font-mono-num"
+                className="sm:col-span-3 rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm font-mono-num"
+              />
+              <input
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                required
+                aria-label="Mobile number"
+                placeholder="Mobile number"
+                value={newMemberPhone}
+                onChange={(e) => setNewMemberPhone(e.target.value.replace(/[^\d+\s()-]/g, '').slice(0, 20))}
+                className="sm:col-span-4 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-mono-num"
+              />
+              <input
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                required
+                aria-label="Email address"
+                placeholder="Email address"
+                value={newMemberEmail}
+                onChange={(e) => setNewMemberEmail(e.target.value.slice(0, 254))}
+                className="sm:col-span-6 rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
               />
               <button
                 type="submit"
-                className="sm:col-span-1 rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-700 cursor-pointer"
+                disabled={addingMember}
+                className="sm:col-span-2 rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-700 disabled:opacity-50 cursor-pointer"
               >
-                Add
+                {addingMember ? 'Adding…' : 'Add'}
               </button>
+              {addMemberError && (
+                <p role="alert" className="sm:col-span-12 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                  {addMemberError}
+                </p>
+              )}
             </form>
           )}
 
@@ -462,6 +526,22 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                       <MascotAvatar mascotId={memberObj?.mascotId || 'mavi-pelican'} size="md" />
                       <div>
                         <p className="text-sm font-semibold text-slate-900">{s.displayName}</p>
+                        {(memberObj?.phone || memberObj?.email) && (
+                          <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-500">
+                            {memberObj?.phone && (
+                              <a href={`tel:${memberObj.phone}`} className="inline-flex items-center gap-1 font-mono-num hover:text-teal-700">
+                                <Phone className="h-3 w-3" />
+                                {memberObj.phone}
+                              </a>
+                            )}
+                            {memberObj?.email && (
+                              <a href={`mailto:${memberObj.email}`} className="inline-flex items-center gap-1 break-all hover:text-teal-700">
+                                <Mail className="h-3 w-3" />
+                                {memberObj.email}
+                              </a>
+                            )}
+                          </p>
+                        )}
                         <p className="text-xs text-slate-500 font-mono-num">
                           {isSoloMode
                             ? `Logged ${activeTrip.currency} ${s.paid.toFixed(2)} · Cap ${activeTrip.currency} ${s.budgetLimit.toFixed(0)}`
