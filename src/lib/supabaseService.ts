@@ -12,6 +12,7 @@ import type {
   MemberLocation,
   OfflineMapPack,
   OfflineMapPin,
+  PaymentMethod,
   RequiredDocItem,
   SplitMethod,
   ThemeAccent,
@@ -161,6 +162,8 @@ function mapExpense(row: Record<string, unknown>): ExpenseItem {
     linkedItineraryId: String(row.linked_itinerary_id || ''),
     date: String(row.date || ''),
     createdBy: String(row.created_by || ''),
+    paymentMethod: row.payment_method ? (String(row.payment_method) as PaymentMethod) : undefined,
+    paymentRef: row.payment_ref ? String(row.payment_ref) : undefined,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -621,9 +624,14 @@ export async function sbCreateExpenseEntry(params: {
   splitMethod: SplitMethod | 'settlement';
   shares: ExpenseShare[];
   date: string;
+  paymentMethod?: PaymentMethod;
+  paymentRef?: string;
 }): Promise<void> {
   const client = requireClient();
+  const paymentRef = params.paymentRef ? clampStr(params.paymentRef, 80) : '';
   const { error } = await client.from('expenses').insert({
+    ...(params.paymentMethod ? { payment_method: params.paymentMethod } : {}),
+    ...(paymentRef ? { payment_ref: paymentRef } : {}),
     expense_id: cleanId('exp'),
     trip_id: params.tripId,
     title: clampStr(params.title, 140),
@@ -637,7 +645,12 @@ export async function sbCreateExpenseEntry(params: {
     date: clampStr(params.date, 40),
     created_by: params.uid,
   });
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (/payment_(method|ref)|schema cache/i.test(error.message)) {
+      throw new Error('Payment method is not set up yet: the settlement-method SQL update has not been run in Supabase.');
+    }
+    throw new Error(error.message);
+  }
   notifyLocal(`trip:${params.tripId}`);
 }
 

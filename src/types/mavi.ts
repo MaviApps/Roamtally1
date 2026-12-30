@@ -173,6 +173,23 @@ export interface ExpenseShare {
   amount: number;
 }
 
+export type PaymentMethod = 'cash' | 'upi' | 'card' | 'bank_transfer' | 'other_online';
+
+export const PAYMENT_METHOD_OPTIONS: Array<{ id: PaymentMethod; label: string; online: boolean }> = [
+  { id: 'cash', label: 'Cash', online: false },
+  { id: 'upi', label: 'UPI (GPay, PhonePe)', online: true },
+  { id: 'card', label: 'Card', online: true },
+  { id: 'bank_transfer', label: 'Bank Transfer', online: true },
+  { id: 'other_online', label: 'Other Online', online: true },
+];
+
+export function paymentMethodLabel(m?: PaymentMethod): string {
+  if (!m) return '';
+  if (m === 'cash') return 'Cash';
+  const short = m === 'upi' ? 'UPI' : m === 'card' ? 'Card' : m === 'bank_transfer' ? 'Bank Transfer' : 'Other';
+  return `Online · ${short}`;
+}
+
 export interface ExpenseItem {
   expenseId: string;
   tripId: string;
@@ -186,6 +203,10 @@ export interface ExpenseItem {
   linkedItineraryId: string;
   date: string;
   createdBy: string;
+  /** How a settlement was paid. Only set on settlement entries. */
+  paymentMethod?: PaymentMethod;
+  /** Optional UPI / transaction reference or note. */
+  paymentRef?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

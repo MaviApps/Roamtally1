@@ -8,6 +8,8 @@ import {
   RefreshCw,
   Trash2,
   Wallet,
+  Banknote,
+  Smartphone,
 } from 'lucide-react';
 import { useMavi } from '../../context/MaviContext';
 import { sanitizeAmountInput } from '../../lib/amount';
@@ -19,11 +21,17 @@ import {
 } from '../../lib/fx';
 import { createExpenseEntry, deleteExpenseEntry } from '../../lib/maviService';
 import { buildSharesForMethod, calculateMemberBalances } from '../../lib/splitwise';
-import type { SplitMethod } from '../../types/mavi';
+import type { PaymentMethod, SplitMethod } from '../../types/mavi';
+import { PAYMENT_METHOD_OPTIONS, paymentMethodLabel } from '../../types/mavi';
 
 export const ExpensesView: React.FC = () => {
   const { authUser, profile, activeTrip, members, expenses } = useMavi();
   const [showAdd, setShowAdd] = useState(false);
+  const [settlingKey, setSettlingKey] = useState<string | null>(null);
+  const [settleMethod, setSettleMethod] = useState<PaymentMethod>('cash');
+  const [settleRef, setSettleRef] = useState('');
+  const [settleSaving, setSettleSaving] = useState(false);
+  const [settleError, setSettleError] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('dining');
   const [amount, setAmount] = useState('');
@@ -210,20 +218,38 @@ export const ExpensesView: React.FC = () => {
     }
   };
 
+  const openSettle = (key: string) => {
+    setSettlingKey(key);
+    setSettleMethod('cash');
+    setSettleRef('');
+    setSettleError(null);
+  };
+
   const handleSettleUp = async (fromId: string, toId: string, amt: number, fromName: string, toName: string) => {
     if (!authUser || !activeTrip) return;
-    await createExpenseEntry({
-      tripId: activeTrip.tripId,
-      uid: authUser.uid,
-      title: `Settlement: ${fromName} → ${toName}`,
-      category: 'settlement',
-      amount: amt,
-      currency: activeTrip.currency,
-      paidByMemberId: fromId,
-      splitMethod: 'settlement',
-      shares: [{ memberId: toId, amount: amt }],
-      date: new Date().toISOString().slice(0, 10),
-    });
+    setSettleSaving(true);
+    setSettleError(null);
+    try {
+      await createExpenseEntry({
+        tripId: activeTrip.tripId,
+        uid: authUser.uid,
+        title: `Settlement: ${fromName} → ${toName}`,
+        category: 'settlement',
+        amount: amt,
+        currency: activeTrip.currency,
+        paidByMemberId: fromId,
+        splitMethod: 'settlement',
+        shares: [{ memberId: toId, amount: amt }],
+        date: new Date().toISOString().slice(0, 10),
+        paymentMethod: settleMethod,
+        paymentRef: settleMethod === 'cash' ? '' : settleRef.trim(),
+      });
+      setSettlingKey(null);
+    } catch (err) {
+      setSettleError(err instanceof Error ? err.message : 'Could not record this payment.');
+    } finally {
+      setSettleSaving(false);
+    }
   };
 
   return (
@@ -464,8 +490,24 @@ export const ExpensesView: React.FC = () => {
                       </td>
                       {!isSoloMode && <td className="py-3 pr-4 text-slate-700">{payerName}</td>}
                       {!isSoloMode && (
-                        <td className="py-3 pr-4 text-xs text-slate-500 capitalize">
-                          {exp.splitMethod} ({exp.shares.length} {exp.shares.length === 1 ? 'share' : 'shares'})
+                        <td className="py-3 pr-4 text-xs text-slate-500">
+                          <span className="capitalize">
+                            {exp.splitMethod} ({exp.shares.length} {exp.shares.length === 1 ? 'share' : 'shares'})
+                          </span>
+                          {exp.splitMethod === 'settlement' && exp.paymentMethod && (
+                            <span
+                              className={`mt-1 flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                exp.paymentMethod === 'cash' ? 'bg-amber-50 text-amber-800' : 'bg-sky-50 text-sky-800'
+                              }`}
+                              title={exp.paymentRef ? `Ref: ${exp.paymentRef}` : undefined}
+                            >
+                              {exp.paymentMethod === 'cash' ? <Banknote className="h-3 w-3" /> : <Smartphone className="h-3 w-3" />}
+                              {paymentMethodLabel(exp.paymentMethod)}
+                            </span>
+                          )}
+                          {exp.splitMethod === 'settlement' && exp.paymentRef && (
+                            <span className="mt-0.5 block font-mono-num text-[11px] text-slate-400 break-all">Ref: {exp.paymentRef}</span>
+                          )}
                         </td>
                       )}
                       {isSoloMode && (
@@ -591,29 +633,109 @@ export const ExpensesView: React.FC = () => {
               </div>
             ) : (
               <div className="mt-4 divide-y divide-slate-100">
-                {transfers.map((t, idx) => (
-                  <div key={idx} className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
-                    <div className="flex items-center gap-2 text-sm text-slate-800">
-                      <span className="font-semibold">{t.fromName}</span>
-                      <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
-                      <span className="font-semibold">{t.toName}</span>
+                {transfers.map((t, idx) => {
+                  const key = `${t.fromMemberId}->${t.toMemberId}`;
+                  const open = settlingKey === key;
+                  const isOnline = settleMethod !== 'cash';
+                  return (
+                    <div key={idx} className="py-3 first:pt-0 last:pb-0">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2 text-sm text-slate-800">
+                          <span className="font-semibold">{t.fromName}</span>
+                          <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
+                          <span className="font-semibold">{t.toName}</span>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <span className="font-mono-num text-sm font-bold text-orange-600">
+                            {activeTrip.currency} {t.amount.toFixed(2)}
+                          </span>
+                          {!open && (
+                            <button
+                              type="button"
+                              onClick={() => openSettle(key)}
+                              className="rounded-lg border border-slate-200 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+                            >
+                              Record Paid
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {open && (
+                        <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-3">
+                          <p className="text-xs font-semibold text-slate-700">How did {t.fromName} pay?</p>
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setSettleMethod('cash')}
+                              aria-pressed={!isOnline}
+                              className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium cursor-pointer ${
+                                !isOnline ? 'border-teal-500 bg-teal-50 text-teal-800' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              <Banknote className="h-4 w-4" /> Cash
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setSettleMethod(isOnline ? settleMethod : 'upi')}
+                              aria-pressed={isOnline}
+                              className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium cursor-pointer ${
+                                isOnline ? 'border-teal-500 bg-teal-50 text-teal-800' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              <Smartphone className="h-4 w-4" /> Online
+                            </button>
+                          </div>
+
+                          {isOnline && (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              <select
+                                aria-label="Online payment type"
+                                value={settleMethod}
+                                onChange={(e) => setSettleMethod(e.target.value as PaymentMethod)}
+                                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                              >
+                                {PAYMENT_METHOD_OPTIONS.filter((o) => o.online).map((o) => (
+                                  <option key={o.id} value={o.id}>
+                                    {o.label}
+                                  </option>
+                                ))}
+                              </select>
+                              <input
+                                type="text"
+                                aria-label="Transaction reference (optional)"
+                                placeholder="Reference no. (optional)"
+                                value={settleRef}
+                                onChange={(e) => setSettleRef(e.target.value.slice(0, 80))}
+                                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                              />
+                            </div>
+                          )}
+
+                          {settleError && <p className="rounded bg-rose-50 px-2.5 py-1.5 text-xs text-rose-700">{settleError}</p>}
+
+                          <div className="flex justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setSettlingKey(null)}
+                              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              disabled={settleSaving}
+                              onClick={() => handleSettleUp(t.fromMemberId, t.toMemberId, t.amount, t.fromName, t.toName)}
+                              className="rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-700 disabled:opacity-50 cursor-pointer"
+                            >
+                              {settleSaving ? 'Saving…' : `Confirm ${paymentMethodLabel(settleMethod)} payment`}
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
-                    <div className="flex items-center gap-3">
-                      <span className="font-mono-num text-sm font-bold text-orange-600">
-                        {activeTrip.currency} {t.amount.toFixed(2)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleSettleUp(t.fromMemberId, t.toMemberId, t.amount, t.fromName, t.toName)
-                        }
-                        className="rounded-lg border border-slate-200 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
-                      >
-                        Record Paid
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </section>
