@@ -95,6 +95,25 @@ export const ExpensesView: React.FC = () => {
     return Array.from(set);
   }, [activeTrip?.currency]);
 
+  // Settlement totals per member, split by how they were paid (cash / online type).
+  const settlementMethods = useMemo(() => {
+    const map = new Map<string, Array<{ direction: 'paid' | 'received'; method: PaymentMethod | 'unknown'; amount: number }>>();
+    const add = (memberId: string, direction: 'paid' | 'received', method: PaymentMethod | 'unknown', amount: number) => {
+      const list = map.get(memberId) ?? [];
+      const hit = list.find((x) => x.direction === direction && x.method === method);
+      if (hit) hit.amount += amount;
+      else list.push({ direction, method, amount });
+      map.set(memberId, list);
+    };
+    for (const e of expenses) {
+      if (e.splitMethod !== 'settlement') continue;
+      const method = e.paymentMethod ?? 'unknown';
+      add(e.paidByMemberId, 'paid', method, e.amount);
+      for (const sh of e.shares) add(sh.memberId, 'received', method, sh.amount);
+    }
+    return map;
+  }, [expenses]);
+
   if (!activeTrip) {
     return (
       <div className="rounded-xl border border-slate-200 bg-white p-8 text-center">
@@ -754,9 +773,29 @@ export const ExpensesView: React.FC = () => {
                       Paid {activeTrip.currency} {s.paid.toFixed(2)} · Fair Share {activeTrip.currency}{' '}
                       {s.shareTotal.toFixed(2)}
                     </p>
+                    {(settlementMethods.get(s.memberId) ?? []).length > 0 && (
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {(settlementMethods.get(s.memberId) ?? []).map((m) => (
+                          <span
+                            key={`${m.direction}-${m.method}`}
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                              m.method === 'cash'
+                                ? 'bg-amber-50 text-amber-800'
+                                : m.method === 'unknown'
+                                  ? 'bg-slate-100 text-slate-600'
+                                  : 'bg-sky-50 text-sky-800'
+                            }`}
+                          >
+                            {m.method === 'unknown' ? null : m.method === 'cash' ? <Banknote className="h-3 w-3" /> : <Smartphone className="h-3 w-3" />}
+                            {m.direction === 'paid' ? 'Paid' : 'Received'} {activeTrip.currency} {m.amount.toFixed(2)} ·{' '}
+                            {m.method === 'unknown' ? 'Method not recorded' : paymentMethodLabel(m.method)}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   <span
-                    className={`font-mono-num text-sm font-semibold ${
+                    className={`font-mono-num text-sm font-semibold whitespace-nowrap shrink-0 pl-3 ${
                       s.netBalance >= 0 ? 'text-teal-700' : 'text-orange-700'
                     }`}
                   >
