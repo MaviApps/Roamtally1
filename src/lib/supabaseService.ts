@@ -9,6 +9,7 @@ import type {
   ItineraryItem,
   LicenseTier,
   MascotId,
+  MemberLocation,
   OfflineMapPack,
   OfflineMapPin,
   RequiredDocItem,
@@ -38,7 +39,7 @@ function clampStr(val: string, max: number): string {
 }
 
 // Lightweight local event bus so local writes trigger immediate UI refreshes
-type RefreshScope = 'profile' | 'billing' | 'trips' | `trip:${string}`;
+type RefreshScope = 'profile' | 'billing' | 'trips' | `trip:${string}` | `locations:${string}`;
 const listeners = new Map<RefreshScope, Set<() => void>>();
 
 function subscribeLocal(scope: RefreshScope, cb: () => void): () => void {
@@ -117,6 +118,7 @@ function mapMember(row: Record<string, unknown>): TripMember {
     mascotId: (row.mascot_id as MascotId) || 'mavi-pelican',
     role: (row.role as 'organizer' | 'traveler') || 'traveler',
     budgetLimit: Number(row.budget_limit || 0),
+    userId: row.user_id ? String(row.user_id) : undefined,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -441,6 +443,7 @@ export async function sbCreateNewTrip(params: {
     {
       member_id: cleanId('mem'),
       trip_id: tripId,
+      user_id: params.owner.uid,
       display_name: clampStr(params.owner.displayName, 80),
       mascot_id: params.owner.mascotId,
       role: 'organizer',
@@ -760,4 +763,109 @@ export async function sbCreateDemoTripsForUser(owner: UserProfile): Promise<stri
   });
 
   return tripId;
+}
+
+// ---------------------------------------------------------------------------
+// Join a trip with its code + live team locations
+// (needs supabase/migrations/2026-12-30_team_location.sql to be run once)
+// ---------------------------------------------------------------------------
+
+export async function sbJoinTripByCode(code: string): Promise<string> {
+  const client = requireClient();
+  const clean = code.trim().toUpperCase();
+  if (!/^[A-Z0-9]{4,12}$/.test(clean)) throw new Error('Enter the trip code, e.g. RTAB12C.');
+  const { data, error } = await client.rpc('join_trip_by_code', { p_code: clean });
+  if (error) {
+    if (/function .*join_trip_by_code|Could not find the function/i.test(error.message)) {
+      throw new Error('Joining trips is not set up yet: the team-location SQL update has not been run in Supabase.');
+    }
+    throw new Error(error.message);
+  }
+  const tripId = String(data);
+  notifyLocal('trips');
+  notifyLocal(`trip:${tripId}`);
+  return tripId;
+}
+
+function mapLocation(row: Record<string, unknown>): MemberLocation {
+  return {
+    tripId: String(row.trip_id),
+    userId: String(row.user_id),
+    displayName: String(row.display_name || 'Traveler'),
+    mascotId: (row.mascot_id as MascotId) || 'mavi-pelican',
+    lat: Number(row.lat),
+    lng: Number(row.lng),
+    accuracyM: row.accuracy_m == null ? undefined : Number(row.accuracy_m),
+    updatedAt: String(row.updated_at || new Date().toISOString()),
+  };
+}
+
+export async function sbShareMyLocation(params: {
+  tripId: string;
+  user: UserProfile;
+  lat: number;
+  lng: number;
+  accuracyM?: number;
+}): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.from('member_locations').upsert(
+    {
+      trip_id: params.tripId,
+      user_id: params.user.uid,
+      display_name: clampStr(params.user.displayName || 'Traveler', 80) || 'Traveler',
+      mascot_id: params.user.mascotId,
+      lat: params.lat,
+      lng: params.lng,
+      accuracy_m: params.accuracyM ?? null,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'trip_id,user_id' }
+  );
+  if (error) throw new Error(error.message);
+  notifyLocal(`locations:${params.tripId}`);
+}
+
+export async function sbStopSharingMyLocation(tripId: string, uid: string): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.from('member_locations').delete().eq('trip_id', tripId).eq('user_id', uid);
+  if (error) throw new Error(error.message);
+  notifyLocal(`locations:${tripId}`);
+}
+
+/** Live list of shared locations for a trip: realtime push, plus a 20 s refresh as a fallback. */
+export function sbSubscribeMemberLocations(
+  tripId: string,
+  onData: (locations: MemberLocation[]) => void,
+  onError?: (message: string) => void
+): () => void {
+  const client = requireClient();
+  let active = true;
+  const load = async () => {
+    const { data, error } = await client.from('member_locations').select('*').eq('trip_id', tripId);
+    if (!active) return;
+    if (error) {
+      onError?.(
+        /member_locations/.test(error.message) && /does not exist|schema cache/i.test(error.message)
+          ? 'Team locations are not set up yet: the team-location SQL update has not been run in Supabase.'
+          : error.message
+      );
+      return;
+    }
+    onData((data || []).map((r) => mapLocation(r as Record<string, unknown>)));
+  };
+  load();
+  const unsubLocal = subscribeLocal(`locations:${tripId}`, load);
+  const channel = client
+    .channel(`member_locations:${tripId}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'member_locations', filter: `trip_id=eq.${tripId}` }, () => {
+      load();
+    })
+    .subscribe();
+  const timer = window.setInterval(load, 20000);
+  return () => {
+    active = false;
+    unsubLocal();
+    window.clearInterval(timer);
+    client.removeChannel(channel);
+  };
 }
