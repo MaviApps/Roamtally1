@@ -21,6 +21,7 @@ import { createNewTrip, joinTripByCode, updateUserCustomization } from './lib/ma
 import { LandingPage } from './components/LandingPage';
 import { MascotAvatar, MascotCustomizerModal } from './components/MascotAvatar';
 import { NewTripModal } from './components/NewTripModal';
+import { ProfileModal } from './components/ProfileModal';
 import { JoinTripModal } from './components/JoinTripModal';
 import { MobileAppInstallModal, OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { RoamTallyLogo } from './components/RoamTallyLogo';
@@ -70,6 +71,7 @@ function MaviWorkspace() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showNewTrip, setShowNewTrip] = useState(false);
+  const [showProfile, setShowProfile] = useState(false);
   const [showJoinTrip, setShowJoinTrip] = useState(false);
   const locationSharing = useLocationSharing();
   const [showCustomize, setShowCustomize] = useState(false);
@@ -178,13 +180,13 @@ function MaviWorkspace() {
         <div className="border-t border-slate-200 pt-4 space-y-2.5">
           <button
             type="button"
-            onClick={() => setShowCustomize(true)}
+            onClick={() => setShowProfile(true)}
             className="w-full flex items-center gap-3 rounded-xl border border-slate-200 p-2.5 text-left hover:bg-slate-50 transition-colors cursor-pointer"
           >
             <MascotAvatar mascotId={profile.mascotId} size="sm" />
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold text-slate-900 truncate">{profile.displayName}</p>
-              <p className="text-xs text-slate-500 truncate">Customize mascot</p>
+              <p className="text-xs text-slate-500 truncate">View profile</p>
             </div>
           </button>
 
@@ -221,7 +223,15 @@ function MaviWorkspace() {
             <div className="mx-auto h-1.5 w-10 rounded-full bg-slate-300" />
 
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setShowProfile(true);
+                }}
+                aria-label="View profile"
+                className="flex items-center gap-3 min-w-0 text-left cursor-pointer"
+              >
                 <MascotAvatar mascotId={profile.mascotId} size="sm" />
                 <div className="min-w-0">
                   <p className="text-sm font-bold text-slate-900 truncate">{profile.displayName}</p>
@@ -230,7 +240,7 @@ function MaviWorkspace() {
                     {profile.licenseTier === 'group5' ? '5-Member Plan' : profile.licenseTier === 'solo' ? 'Solo Plan' : 'Starter'}
                   </p>
                 </div>
-              </div>
+              </button>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
@@ -468,6 +478,19 @@ function MaviWorkspace() {
           const id = await joinTripByCode(code);
           setActiveTripId(id);
           setActiveTab('overview');
+        }}
+      />
+
+      <ProfileModal
+        isOpen={showProfile}
+        onClose={() => setShowProfile(false)}
+        onEdit={() => {
+          setShowProfile(false);
+          setShowCustomize(true);
+        }}
+        onOpenPlans={() => {
+          setShowProfile(false);
+          setActiveTab('subscriptions');
         }}
       />
 
