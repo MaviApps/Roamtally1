@@ -73,8 +73,8 @@ export const NewTripModal: React.FC<NewTripModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !destinationCountry.trim() || !origin.trim()) {
-      setError('Please enter a trip title, origin, and select a destination country.');
+    if (!title.trim() || !origin.trim() || !destinationCity.trim() || !destinationCountry.trim()) {
+      setError('Please enter a trip title, origin city, destination city and destination country.');
       return;
     }
     const formattedDestination = destinationCity.trim()
@@ -173,46 +173,48 @@ export const NewTripModal: React.FC<NewTripModalProps> = ({
               </datalist>
             </div>
             <div>
-              <label htmlFor="trip-dest-country" className="block text-sm font-medium text-slate-700">
-                Destination Country
+              <label htmlFor="trip-dest-city" className="block text-sm font-medium text-slate-700">
+                Destination City / Region
               </label>
-              <select
-                id="trip-dest-country"
+              <input
+                id="trip-dest-city"
+                type="text"
                 required
-                value={destinationCountry}
-                onChange={(e) => setDestinationCountry(e.target.value)}
-                className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 bg-white focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
-              >
-                <option value="">Select destination country...</option>
-                {TRAVEL_DESTINATION_COUNTRIES.map((country) => (
-                  <option key={country} value={country}>
-                    {country}
-                  </option>
+                maxLength={60}
+                list="trip-dest-city-options"
+                autoComplete="off"
+                placeholder="Start typing, e.g. Goa, Dubai, or Kyoto"
+                value={destinationCity}
+                onChange={(e) => handleDestinationCityChange(e.target.value)}
+                className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+              />
+              <datalist id="trip-dest-city-options">
+                {destinationSuggestions.map((sug) => (
+                  <option key={sug.label} value={sug.label} />
                 ))}
-              </select>
+              </datalist>
             </div>
           </div>
 
           <div>
-            <label htmlFor="trip-dest-city" className="block text-sm font-medium text-slate-700">
-              Destination City / Region <span className="font-normal text-slate-400">(Optional)</span>
+            <label htmlFor="trip-dest-country" className="block text-sm font-medium text-slate-700">
+              Destination Country{' '}
+              <span className="font-normal text-slate-400">(fills in when you pick a city)</span>
             </label>
-            <input
-              id="trip-dest-city"
-              type="text"
-              maxLength={60}
-              list="trip-dest-city-options"
-              autoComplete="off"
-              placeholder="Start typing, e.g. Goa, Dubai, or Kyoto"
-              value={destinationCity}
-              onChange={(e) => handleDestinationCityChange(e.target.value)}
-              className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
-            />
-            <datalist id="trip-dest-city-options">
-              {destinationSuggestions.map((sug) => (
-                <option key={sug.label} value={sug.label} />
+            <select
+              id="trip-dest-country"
+              required
+              value={destinationCountry}
+              onChange={(e) => setDestinationCountry(e.target.value)}
+              className="mt-1 min-h-[44px] w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 bg-white focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+            >
+              <option value="">Select destination country...</option>
+              {TRAVEL_DESTINATION_COUNTRIES.map((country) => (
+                <option key={country} value={country}>
+                  {country}
+                </option>
               ))}
-            </datalist>
+            </select>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
