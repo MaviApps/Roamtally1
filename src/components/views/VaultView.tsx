@@ -150,6 +150,7 @@ export const VaultView: React.FC = () => {
   const [checkedReqs, setCheckedReqs] = useState<Record<number, boolean>>({});
   const [error, setError] = useState<string | null>(null);
 
+  const savedItemsRef = useRef<HTMLElement>(null);
   const previewUrlsRef = useRef(previewUrls);
   previewUrlsRef.current = previewUrls;
   useEffect(
@@ -415,13 +416,28 @@ export const VaultView: React.FC = () => {
             const meta = WALLET_TYPE_META[key];
             const Icon = meta.icon;
             return (
-              <div key={key} className="rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2.5">
+              <button
+                key={key}
+                type="button"
+                aria-pressed={filterType === key}
+                title={`Show ${meta.shortLabel} items`}
+                onClick={() => {
+                  // Click a tile to see only that slot's items; click it again to show all.
+                  setFilterType(filterType === key ? 'all' : key);
+                  savedItemsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+                className={`rounded-lg border px-3 py-2.5 text-left transition-colors cursor-pointer ${
+                  filterType === key
+                    ? 'border-teal-600 bg-teal-50 ring-2 ring-teal-500/20'
+                    : 'border-slate-200 bg-slate-50/60 hover:border-teal-300 hover:bg-teal-50/40'
+                }`}
+              >
                 <div className="flex items-center justify-between text-xs text-slate-500">
                   <span>{meta.shortLabel}</span>
                   <Icon className="h-3.5 w-3.5 text-teal-700" />
                 </div>
                 <p className="mt-1 text-lg font-bold font-mono-num text-slate-900">{walletCounts[key]}</p>
-              </div>
+              </button>
             );
           })}
         </div>
@@ -587,7 +603,10 @@ export const VaultView: React.FC = () => {
         </section>
 
         {/* Wallet Documents & Files */}
-        <section className="lg:col-span-7 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+        <section
+          ref={savedItemsRef}
+          className="lg:col-span-7 scroll-mt-20 rounded-xl border border-slate-200 bg-white p-5 sm:p-6"
+        >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-4">
             <div>
               <h2 className="text-lg font-semibold text-slate-900">Saved Wallet Items</h2>
